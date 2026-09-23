@@ -43,11 +43,18 @@ exports.createPoll = async (req, res) => {
 exports.getPolls = async (req, res) => {
   try {
     const userLocation = String(req.user.location || "").trim();
+    const locationFilter = String(req.query.location || "").trim();
+    const statusFilter = String(req.query.status || "").trim().toLowerCase();
 
-    // ✅ location "contains" match (case-insensitive)
-    const query = { status: "active" };
-    if (userLocation) {
-      query.targetLocation = { $regex: userLocation, $options: "i" };
+    const query = {};
+
+    if (statusFilter && statusFilter !== "all") {
+      query.status = statusFilter;
+    }
+
+    const locationSource = locationFilter || userLocation;
+    if (locationSource) {
+      query.targetLocation = { $regex: locationSource, $options: "i" };
     }
 
     const polls = await Poll.find(query)
@@ -74,6 +81,11 @@ exports.getPollById = async (req, res) => {
     const poll = await Poll.findById(pollId).populate("createdBy", "name");
     if (!poll) return res.status(404).json({ message: "Poll not found" });
 
+    const totalVotes = (poll.options || []).reduce(
+      (sum, o) => sum + Number(o.votes || 0),
+      0
+    );
+
     return res.json({
       id: poll._id,
       question: poll.title,
@@ -82,10 +94,13 @@ exports.getPollById = async (req, res) => {
       status: poll.status,
       createdAt: poll.createdAt,
       voters: poll.voters || [],
+      totalVotes,
       options: (poll.options || []).map((o, index) => ({
         id: index,
         text: o.text,
         votes: Number(o.votes || 0),
+        percentage:
+          totalVotes > 0 ? Math.round((Number(o.votes || 0) / totalVotes) * 100) : 0,
       })),
     });
   } catch (err) {
@@ -129,12 +144,20 @@ exports.voteOnPoll = async (req, res) => {
 
     await poll.save();
 
+    const totalVotes = poll.options.reduce(
+      (sum, o) => sum + Number(o.votes || 0),
+      0
+    );
+
     return res.json({
       message: "Vote recorded",
+      totalVotes,
       options: poll.options.map((o, i) => ({
         id: i,
         text: o.text,
         votes: Number(o.votes || 0),
+        percentage:
+          totalVotes > 0 ? Math.round((Number(o.votes || 0) / totalVotes) * 100) : 0,
       })),
     });
   } catch (err) {

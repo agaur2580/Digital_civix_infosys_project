@@ -463,6 +463,20 @@ html, body, #root {
   font-weight: 700;
 }
 
+.logout-btn {
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #111827;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logout-btn:hover {
+  background: #f3f4f6;
+}
+
 .top-name {
   font-size: 14px;
   font-weight: 600;
@@ -764,11 +778,19 @@ body {
   }
 }
 
+.db-chip-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.app-main,
+.app-content {
+  min-width: 0;
+}
+
 @media (max-width: 768px) {
-  /* Hide sidebar completely (for now) */
-  .sb-root {
-    display: none;
-  }
 
   /* Content takes full width */
   .app-main {
@@ -865,6 +887,7 @@ body {
   }
 
   .sb-root {
+    display: flex;
     transform: translateX(-100%);
     transition: transform 0.3s ease;
     z-index: 50;
@@ -872,6 +895,10 @@ body {
 
   .sb-root.sb-open {
     transform: translateX(0);
+  }
+
+  .db-search {
+    width: min(200px, 46vw);
   }
 
   .db-top-nav {

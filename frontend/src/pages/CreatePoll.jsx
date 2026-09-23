@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 import "../styles/createPoll.css";
 
 export default function CreatePollModal({ onClose }) {

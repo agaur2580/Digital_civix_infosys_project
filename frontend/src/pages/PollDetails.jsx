@@ -1,75 +1,66 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import PollResults from "../components/PollResults";
+import { getPollById, votePoll } from "../api/polls";
 import "../styles/pollDetails.css";
 
 export default function PollDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, showToast } = useAuth();
 
   const [poll, setPoll] = useState(null);
   const [loading, setLoading] = useState(true);
   const [hasVoted, setHasVoted] = useState(false);
   const [selectedOption, setSelectedOption] = useState(null);
+  const [voting, setVoting] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState(null);
 
-  const fetchPoll = async () => {
+  const fetchPoll = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
 
-      const res = await fetch(`/api/polls/${id}`, {
-        credentials: "include",
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Failed to load poll details");
-      }
-
-      const data = await res.json();
-      setPoll(data);
-
-      // ✅ backend-based vote check (ObjectId vs string safe compare)
-      const voters = Array.isArray(data.voters) ? data.voters : [];
-      const voted = voters.some((v) => String(v) === String(user?.id));
-      setHasVoted(voted);
+      const res = await getPollById(id);
+      setPoll(res.data);
+      setHasVoted(Boolean(res.data?.hasVoted));
     } catch (err) {
-      setError(err.message || "Unable to load poll details");
+      if (!quiet) setError(err?.response?.data?.message || "Unable to load poll details");
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchPoll();
+    const timer = setInterval(() => fetchPoll({ quiet: true }), 8000);
+    return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user?.id]);
 
   const handleVote = async () => {
-    if (selectedOption === null) return;
+    if (selectedOption === null || voting || hasVoted || user?.role !== "citizen") return;
+    const choice = poll.options.find((option) => option.id === selectedOption);
+    if (!choice) return;
 
+    setVoting(true);
     try {
-      const res = await fetch(`/api/polls/${id}/vote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ optionIndex: selectedOption }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Vote failed");
-      }
-
+      await votePoll(id, choice.text);
       setHasVoted(true);
-      await fetchPoll(); // ✅ refresh results
+      setNotice("Your vote was recorded.");
+      showToast?.("success", "Vote recorded");
+      await fetchPoll({ quiet: true });
     } catch (err) {
-      alert(err.message || "Unable to submit vote. Please try again.");
+      const message = err?.response?.data?.message || "Unable to submit vote";
+      setNotice("");
+      showToast?.("error", message);
+      setError(message);
+    } finally {
+      setVoting(false);
     }
   };
 
@@ -161,10 +152,10 @@ export default function PollDetails() {
 
                       <button
                         className="pd-submit-gradient"
-                        disabled={selectedOption === null}
+                        disabled={selectedOption === null || voting}
                         onClick={handleVote}
                       >
-                        Submit Vote
+                        {voting ? "Submitting..." : "Submit Vote"}
                       </button>
                     </div>
                   )}
@@ -173,8 +164,8 @@ export default function PollDetails() {
                     <div className="pd-success-glass">
                       <div className="pd-success-icon">✓</div>
                       <div>
-                        <strong>You’ve already voted</strong>
-                        <p>Thank you for participating!</p>
+                        <strong>{notice || "You’ve already voted"}</strong>
+                        <p>Thank you for participating. Results refresh automatically.</p>
                       </div>
                     </div>
                   )}

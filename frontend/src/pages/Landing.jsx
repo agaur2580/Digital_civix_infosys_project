@@ -2,7 +2,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import "../styles/landing.css";
-import HeroImg from "../assets/landing-hero.png";      // put hero image here // optional decorative image    // reuse existing logo
+import HeroImg from "../assets/landing-hero.svg";
 
 export default function Landing() {
   return (

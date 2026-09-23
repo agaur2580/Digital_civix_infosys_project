@@ -3,10 +3,10 @@ import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import IconInput from '../components/IconInput';
 import '../styles/auth.design.css';
-import AuthImage from '../assets/auth-image.png'; // <-- put your image here
+import AuthImage from '../assets/auth-image.svg';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthHeader from '../components/AuthHeader';
-import { useAuth } from '../context/AuthProvider';
+import { useAuth } from "../hooks/useAuth";
 
 export default function Login() {
   const { register, handleSubmit, formState: { errors } } = useForm();
@@ -20,7 +20,10 @@ export default function Login() {
 
   async function onSubmit(data) {
     // call auth context login
-    const res = await login({ email: data.email, password: data.password });
+    const res = await login({
+      email: data.email,
+      password: data.password,
+    });
     if (res.ok) {
       navigate('/dashboard', { replace: true });
     }
@@ -70,6 +73,8 @@ export default function Login() {
               error={errors.password}
             />
 
+            <p className="di-field-hint">Your role, Citizen or Official, is detected from your account after you sign in.</p>
+
             {error && <div className="di-field-error" role="alert">{error}</div>}
 
             <button className="di-cta" type="submit" disabled={authLoading}>
@@ -79,7 +84,7 @@ export default function Login() {
 
           <div className="di-links">
             <Link to="/signup" className="di-link-left">Create an account</Link>
-            <Link to="/forgot" className="di-link-right">Forget Password?</Link>
+            <Link to="/forgot" className="di-link-right">Forgot Password?</Link>
           </div>
         </div>
       </div>

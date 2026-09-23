@@ -1,18 +1,22 @@
 import React, { useState, useEffect } from "react";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
+import { useNavigate } from "react-router-dom";
 import http from "../api/http";
 import Topbar from "../components/Topbar";
 import Sidebar from "../components/Sidebar";
 import StatCard from "../components/StatCard";
 import PetitionsEmpty from "../components/PetitionsEmpty";
-import CreatePetitionModal from "../pages/CreatePetition";
 import "../styles/dashboard.css";
 
 /* ===========================
    PETITION CARD COMPONENT
 =========================== */
+const formatStatus = (status) =>
+  String(status || "active").replaceAll("_", " ");
+
 const DashboardPetitionCard = ({ petition }) => {
-  const signedCount = petition.signers?.length || 0;
+  const signedCount = petition.signatureCount || petition.signers?.length || 0;
+  const goal = petition.goal || 100;
 
   return (
     <div
@@ -40,15 +44,15 @@ const DashboardPetitionCard = ({ petition }) => {
           {petition.category}
         </span>
 
-        <span style={{ fontSize: "12px", color: "green" }}>
-          ● {petition.status}
+        <span style={{ fontSize: "12px", color: "#15803d", textTransform: "capitalize" }}>
+          ● {formatStatus(petition.status)}
         </span>
       </div>
 
       <h3>{petition.title}</h3>
 
       <p style={{ color: "#6B7280", fontSize: "14px" }}>
-        {petition.description.length > 80
+        {(petition.description || "").length > 80
           ? petition.description.slice(0, 80) + "..."
           : petition.description}
       </p>
@@ -58,7 +62,7 @@ const DashboardPetitionCard = ({ petition }) => {
       </div>
 
       <div style={{ marginTop: "auto" }}>
-        <strong>{signedCount} signed</strong> of {petition.goal}
+        <strong>{signedCount} signed</strong> of {goal}
         <div
           style={{
             width: "100%",
@@ -70,7 +74,7 @@ const DashboardPetitionCard = ({ petition }) => {
         >
           <div
             style={{
-              width: `${Math.min((signedCount / petition.goal) * 100, 100)}%`,
+              width: `${Math.min((signedCount / goal) * 100, 100)}%`,
               height: "100%",
               background: "#4F46E5",
             }}
@@ -86,16 +90,13 @@ const DashboardPetitionCard = ({ petition }) => {
 =========================== */
 export default function Dashboard() {
   const { user, loading } = useAuth();
-  const [showCreate, setShowCreate] = useState(false);
+  const navigate = useNavigate();
 
   const [petitions, setPetitions] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
 
   // ✅ Milestone-3: polls state for Polls Created card
   const [polls, setPolls] = useState([]);
-
-  if (loading) return <div style={{ padding: "40px" }}>Loading dashboard...</div>;
-  if (!user) return <div style={{ padding: "40px" }}>Please login again</div>;
 
   /* 📥 FETCH PETITIONS */
   useEffect(() => {
@@ -123,6 +124,9 @@ export default function Dashboard() {
     };
     fetchPolls();
   }, []);
+
+  if (loading) return <div style={{ padding: "40px" }}>Loading dashboard...</div>;
+  if (!user) return <div style={{ padding: "40px" }}>Please login again</div>;
 
   /* 🔍 FILTER PETITIONS */
   const filteredPetitions = petitions.filter((p) =>
@@ -176,14 +180,29 @@ export default function Dashboard() {
           <div className="db-hero">
             <div className="db-welcome">
               <div>
-                <span className="db-greeting">✨ Welcome back</span>
+                <span className="db-greeting">
+                  Signed in as {user.role === "official" ? "Official" : "Citizen"}
+                </span>
                 <h2>{user.name}</h2>
-                <p>See what's happening in your community</p>
+                <p>
+                  {user.role === "official"
+                    ? "Review issues in your locality"
+                    : "See what's happening in your community"}
+                </p>
+                <p style={{ marginTop: "6px", color: "#4b5563", fontSize: "13px" }}>
+                  Location: {user.location}
+                </p>
               </div>
 
-              <button className="db-primary-btn" onClick={() => setShowCreate(true)}>
-                Create Petition
-              </button>
+              {user.role === "citizen" ? (
+                <button className="db-primary-btn" onClick={() => navigate("/petitions/new")}>
+                  Create Petition
+                </button>
+              ) : (
+                <button className="db-primary-btn" onClick={() => navigate("/governance")}>
+                  View Local Issues
+                </button>
+              )}
             </div>
           </div>
 
@@ -196,7 +215,7 @@ export default function Dashboard() {
           <section className="db-section">
             <h3>Active Petitions</h3>
 
-            <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
+            <div className="db-chip-row">
               {categories.map((c) => (
                 <button
                   key={c}
@@ -233,7 +252,6 @@ export default function Dashboard() {
         </main>
       </div>
 
-      {showCreate && <CreatePetitionModal onClose={() => setShowCreate(false)} />}
     </div>
   );
 }

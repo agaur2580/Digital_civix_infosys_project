@@ -2,6 +2,7 @@ const Petition = require("../models/Petition");
 const AdminLog = require("../models/AdminLog");
 
 const normalize = (s) => String(s || "").trim();
+const escapeRegex = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 exports.getPetitionsForOfficial = async (req, res) => {
   try {
@@ -13,14 +14,23 @@ exports.getPetitionsForOfficial = async (req, res) => {
     }
 
     const { status } = req.query;
-
     const loc = normalize(req.user.location);
 
     const filter = {
-      location: { $regex: `^${loc}$`, $options: "i" }, // ✅ case-insensitive exact match
+      location: { $regex: `^${escapeRegex(loc)}$`, $options: "i" },
     };
 
-    if (status) filter.status = status;
+    // ✅ Validate status filter to allowed enum only
+    const allowed = ["active", "under_review", "closed"];
+    if (status) {
+      if (!allowed.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid status. Use active, under_review, or closed",
+        });
+      }
+      filter.status = status;
+    }
 
     const petitions = await Petition.find(filter)
       .populate("creator", "name email role location")
@@ -59,7 +69,7 @@ exports.respondToPetition = async (req, res) => {
 
     const loc = normalize(req.user.location);
 
-    // ✅ Location-level authorization (case-insensitive)
+    // ✅ Location-level authorization (case-insensitive exact match)
     if (normalize(petition.location).toLowerCase() !== loc.toLowerCase()) {
       return res.status(403).json({
         success: false,
@@ -67,7 +77,7 @@ exports.respondToPetition = async (req, res) => {
       });
     }
 
-    // ✅ Validate status (Milestone-4 wants under_review / closed)
+    // ✅ Validate status (Milestone-4: under_review or closed)
     const allowedStatus = ["under_review", "closed"];
     if (status && !allowedStatus.includes(status)) {
       return res.status(400).json({
@@ -84,26 +94,33 @@ exports.respondToPetition = async (req, res) => {
       });
     }
 
-    // ✅ Save response (structured + checklist aliases)
+    const responderId = req.user.id || req.user._id;
+    const now = new Date();
+
+    // ✅ Save structured response
     petition.officialResponse = {
       comment: responseText,
-      respondedBy: req.user.id, // ✅ FIX
-      respondedAt: new Date(),
+      respondedBy: responderId,
+      respondedAt: now,
     };
-    petition.officialResponseText = responseText;
-    petition.respondedBy = req.user.id;
-    petition.respondedAt = petition.officialResponse.respondedAt;
 
+    // ✅ Keep flat fields in sync (non-breaking + supports UI/report reads)
+    petition.officialResponseText = responseText;
+    petition.respondedBy = responderId;
+    petition.respondedAt = now;
+
+    // ✅ Update status
     petition.status = status || petition.status;
 
     await petition.save();
 
     await AdminLog.create({
       action: `Official responded to petition (status: ${petition.status})`,
-      user: req.user.id,
+      user: responderId,
       petition: petition._id,
     });
 
+    // ✅ Return updated petition
     return res.status(200).json({
       success: true,
       message: "Petition responded successfully",

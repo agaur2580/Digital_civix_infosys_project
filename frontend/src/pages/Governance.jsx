@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
+import http from "../api/http";
 import "../styles/governance.css";
 
 /* CATEGORY OPTIONS (STATIC) */
@@ -22,6 +23,7 @@ export default function Governance() {
   const navigate = useNavigate();
 
   const [petitions, setPetitions] = useState([]);
+  const [summary, setSummary] = useState({ total: 0, active: 0, under_review: 0, closed: 0 });
   const [statusFilter, setStatusFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [loading, setLoading] = useState(true);
@@ -49,26 +51,16 @@ export default function Governance() {
       setLoading(true);
       setError("");
 
-      const qs =
-        statusFilter !== "all" ? `?status=${encodeURIComponent(statusFilter)}` : "";
-
-      // ✅ Milestone-4 governance endpoint (official location filtered)
-      const response = await fetch(`/api/governance/petitions${qs}`, {
-        credentials: "include",
+      const response = await http.get("/governance/petitions", {
+        params: statusFilter !== "all" ? { status: statusFilter } : {},
       });
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || "Failed to fetch petitions");
-      }
-
-      const payload = await response.json();
-
-      // Your backend returns { success, count, data }
+      const payload = response.data || {};
       const list = payload?.data || [];
       setPetitions(Array.isArray(list) ? list : []);
+      if (payload.summary) setSummary(payload.summary);
     } catch (err) {
-      setError(err?.message || "Unable to load petitions");
+      setError(err?.response?.data?.message || err?.message || "Unable to load petitions");
       setPetitions([]);
     } finally {
       setLoading(false);
@@ -82,10 +74,10 @@ export default function Governance() {
 
   /* COUNTS (DERIVED) */
   const counts = {
-    total: petitions.length,
-    active: petitions.filter((p) => p.status === "active").length,
-    review: petitions.filter((p) => p.status === "under_review").length,
-    closed: petitions.filter((p) => p.status === "closed").length,
+    total: summary.total,
+    active: summary.active,
+    review: summary.under_review,
+    closed: summary.closed,
   };
 
   const formatDate = (date) => {

@@ -30,8 +30,8 @@ export const signPetitionApi = (id) => {
 };
 
 // ✅ Milestone-2: Officials view local petitions
-export const getLocalPetitionsApi = () => {
-  return http.get("/petitions/local");
+export const getLocalPetitionsApi = (filters = {}) => {
+  return http.get("/petitions/local", { params: filters });
 };
 
 /* Future endpoints (keep if your project uses them later) */
@@ -62,4 +62,12 @@ export const getClosingSoonPetitionsApi = () => {
 };
 export const getFeaturedPetitionsApi = () => {
   return http.get(`/petitions/featured`);
+};
+export const updatePetitionStatusApi = (id, status) => {
+  return http.patch(`/petitions/${id}/status`, { status });
+};
+
+export const respondToPetitionApi = (id, payload) => {
+  // payload: { comment, status }
+  return http.post(`/petitions/${id}/respond`, payload);
 };

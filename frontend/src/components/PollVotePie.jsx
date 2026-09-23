@@ -7,6 +7,12 @@ export default function PollVotePie({ options = [], totalVotes = 0 }) {
   const [hovered, setHovered] = useState(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
+  // 🔁 Animate every mount
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setProgress(1));
+    return () => cancelAnimationFrame(t);
+  }, []);
+
   // ✅ Guard: backend may not have data yet
   if (!Array.isArray(options) || options.length === 0) {
     return (
@@ -15,15 +21,6 @@ export default function PollVotePie({ options = [], totalVotes = 0 }) {
       </p>
     );
   }
-
-  // 🔁 Animate every mount
-  useEffect(() => {
-    setProgress(0);
-    const t = requestAnimationFrame(() => setProgress(1));
-    return () => cancelAnimationFrame(t);
-  }, []);
-
-  let cumulative = 0;
 
   return (
     <>
@@ -49,8 +46,12 @@ export default function PollVotePie({ options = [], totalVotes = 0 }) {
                 totalVotes > 0 ? votes / totalVotes : 0;
 
               const dash = value * 628;
-              const offset = cumulative * 628;
-              cumulative += value;
+              // Calculate cumulative offset based on all previous values
+              const offset = options.slice(0, i).reduce((sum, prev) => {
+                const prevVotes = Number(prev.votes) || 0;
+                const prevValue = totalVotes > 0 ? prevVotes / totalVotes : 0;
+                return sum + prevValue;
+              }, 0) * 628;
 
               return (
                 <circle

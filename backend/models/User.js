@@ -1,9 +1,14 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
+const normalizeLocation = (s) =>
+  String(s || "")
+    .trim()
+    .replace(/\s+/g, " ");
+
 const UserSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
 
     email: {
       type: String,
@@ -13,7 +18,8 @@ const UserSchema = new mongoose.Schema(
       trim: true,
     },
 
-    location: { type: String, required: true },
+    // ✅ Fix: always store clean location
+    location: { type: String, required: true, trim: true },
 
     role: {
       type: String,
@@ -26,6 +32,10 @@ const UserSchema = new mongoose.Schema(
     // Milestone 1 – verification-ready
     isVerified: { type: Boolean, default: false },
 
+// Forgot Password (reset link) — secure storage (hashed token)
+resetPasswordTokenHash: { type: String, default: "" },
+resetPasswordExpiresAt: { type: Date, default: null },
+
     // Optional future-safe fields
     govtIdNumber: { type: String, default: "" },
     verificationDocument: { type: String, default: "" },
@@ -37,6 +47,11 @@ const UserSchema = new mongoose.Schema(
 const isBcryptHash = (val) => /^\$2[aby]\$/.test(val || "");
 
 UserSchema.pre("save", async function (next) {
+  // ✅ Normalize location on every save (safe)
+  if (this.isModified("location")) {
+    this.location = normalizeLocation(this.location);
+  }
+
   if (!this.isModified("passwordHash")) return next();
   if (isBcryptHash(this.passwordHash)) return next();
 
@@ -48,5 +63,7 @@ UserSchema.pre("save", async function (next) {
 UserSchema.methods.comparePassword = function (plainPassword) {
   return bcrypt.compare(plainPassword, this.passwordHash);
 };
+
+
 
 module.exports = mongoose.model("User", UserSchema);

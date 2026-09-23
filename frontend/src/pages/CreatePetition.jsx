@@ -1,19 +1,16 @@
 import React, { useEffect, useState } from "react";
+import { useAuth } from "../hooks/useAuth";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import L from "leaflet";
-import { useAuth } from "../context/AuthProvider";
 import { createPetitionApi } from "../api/petitions";
 import "../styles/createPetition.css";
 
 /* 🔧 Fix Leaflet marker icons */
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-  iconUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-  shadowUrl:
-    "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 });
 
 /* 🔁 Fly map to new location */
@@ -25,9 +22,14 @@ function FlyToLocation({ position }) {
   return null;
 }
 
+const normalizeLocationLabel = (label) => {
+  // "Rura, Kanpur Dehat, Uttar Pradesh, India" -> "Rura"
+  const first = String(label || "").split(",")[0].trim();
+  return first.replace(/\s+/g, " ");
+};
+
 export default function CreatePetitionModal({ onClose }) {
   const { user } = useAuth();
-
   const categories = [
     "Environment",
     "Infrastructure",
@@ -49,27 +51,20 @@ export default function CreatePetitionModal({ onClose }) {
   const [location, setLocation] = useState({
     lat: null,
     lng: null,
-    label: "",
+    label: user?.location || "", // auto-fill from user profile
   });
-
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(user?.location || "");
   const [suggestions, setSuggestions] = useState([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  /* 📍 Auto-detect current location */
   useEffect(() => {
-    if (!navigator.geolocation) return;
-
-    navigator.geolocation.getCurrentPosition((pos) => {
-      setLocation({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        label: "Current Location",
-      });
-    });
-  }, []);
+    if (!location.label && user?.location) {
+      setLocation((prev) => ({ ...prev, label: user.location }));
+      setSearch(user.location);
+    }
+  }, [user?.location, location.label]);
 
   /* 🔍 Location autocomplete (Nominatim) */
   useEffect(() => {
@@ -81,7 +76,9 @@ export default function CreatePetitionModal({ onClose }) {
     const fetchLocations = async () => {
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${search}&addressdetails=1&limit=5`,
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+            search
+          )}&addressdetails=1&limit=5`,
           {
             headers: {
               Accept: "application/json",
@@ -90,7 +87,7 @@ export default function CreatePetitionModal({ onClose }) {
           }
         );
         const data = await res.json();
-        setSuggestions(data);
+        setSuggestions(Array.isArray(data) ? data : []);
       } catch {
         setSuggestions([]);
       }
@@ -107,23 +104,32 @@ export default function CreatePetitionModal({ onClose }) {
     e.preventDefault();
     setError("");
 
+    // ✅ require a location label, not necessarily lat/lng
     if (
       !form.title ||
       !form.category ||
       !form.signatureGoal ||
       !form.description ||
-      !location.lat
+      !location.label
     ) {
       setError("Please fill all required fields.");
       return;
     }
 
+    // ✅ IMPORTANT: backend expects string location
+    const cleanLocation = normalizeLocationLabel(location.label);
+
     try {
       setLoading(true);
+
       await createPetitionApi({
-        ...form,
-        location,
+        title: form.title,
+        description: form.description,
+        category: form.category,
+        goal: Number(form.signatureGoal) || 100,
+        location: cleanLocation, // ✅ string like "Rura"
       });
+
       onClose();
     } catch (err) {
       setError(err?.response?.data?.message || "Failed to create petition");
@@ -161,11 +167,7 @@ export default function CreatePetitionModal({ onClose }) {
 
           {/* CATEGORY */}
           <label className="cp-label">Category</label>
-          <select
-            name="category"
-            value={form.category}
-            onChange={handleChange}
-          >
+          <select name="category" value={form.category} onChange={handleChange}>
             <option value="">Select category</option>
             {categories.map((c) => (
               <option key={c} value={c}>
@@ -190,12 +192,14 @@ export default function CreatePetitionModal({ onClose }) {
                     key={s.place_id}
                     className="cp-suggestion"
                     onClick={() => {
+                      const display = s.display_name || "";
                       setLocation({
                         lat: Number(s.lat),
                         lng: Number(s.lon),
-                        label: s.display_name,
+                        // store full label for display; we normalize before sending
+                        label: display,
                       });
-                      setSearch(s.display_name);
+                      setSearch(display);
                       setSuggestions([]);
                     }}
                   >
@@ -205,6 +209,13 @@ export default function CreatePetitionModal({ onClose }) {
               </div>
             )}
           </div>
+
+          {/* ✅ Show what will be saved */}
+          {location.label && location.label !== "Current Location" && (
+            <div style={{ marginTop: 8, fontSize: 13, color: "#6b7280" }}>
+              Will be saved as: <b>{normalizeLocationLabel(location.label)}</b>
+            </div>
+          )}
 
           {/* MAP */}
           {location.lat && (
@@ -245,8 +256,8 @@ export default function CreatePetitionModal({ onClose }) {
           />
 
           <div className="cp-info">
-            ℹ️ By submitting this petition, you acknowledge that the content is
-            factual and follows Civix community guidelines.
+            ℹ️ By submitting this petition, you acknowledge that the content is factual and
+            follows Civix community guidelines.
           </div>
 
           {error && <p className="cp-error">{error}</p>}

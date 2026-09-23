@@ -1,12 +1,12 @@
 // src/components/GlobalLoader.jsx
 import React from "react";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 import "../styles/globalloader.css";
 
 export default function GlobalLoader() {
-  const { authLoading } = useAuth();
+  const { authLoading, loading } = useAuth();
 
-  if (!authLoading) return null;
+  if (!authLoading && !loading) return null;
 
   return (
     <div className="gl-overlay">

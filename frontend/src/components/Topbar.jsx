@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 
 export default function Topbar({ onMenuClick }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const [query, setQuery] = useState("");
   const hasNotifications = false;
@@ -14,26 +14,40 @@ export default function Topbar({ onMenuClick }) {
     { label: "Home", path: "/dashboard" },
     { label: "Petitions", path: "/petitions" },
     { label: "Polls", path: "/polls" },
-    { label: "Reports", path: "/reports" },
+    ...(user?.role === "official" ? [{ label: "Reports", path: "/reports" }] : []),
   ];
+
+  function submitSearch(e) {
+    e.preventDefault();
+    const q = query.trim();
+    navigate(q ? `/petitions?q=${encodeURIComponent(q)}` : "/petitions");
+  }
 
   return (
     <header className="db-topbar">
       {/* LEFT */}
       <div className="db-top-left">
-        <button className="menu-btn" onClick={onMenuClick}>
+        <button
+          className="menu-btn"
+          type="button"
+          aria-label="Open menu"
+          onClick={() => {
+            if (onMenuClick) onMenuClick();
+            else window.dispatchEvent(new Event("civix-toggle-menu"));
+          }}
+        >
           ☰
         </button>
 
-        <div className="db-search">
+        <form className="db-search" onSubmit={submitSearch}>
           <span>🔍</span>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search petitions, polls..."
+            placeholder="Search petitions..."
           />
-        </div>
+        </form>
       </div>
 
       {/* CENTER NAV */}
@@ -64,6 +78,9 @@ export default function Topbar({ onMenuClick }) {
           </div>
           <span className="top-name">{user?.name}</span>
         </div>
+        <button className="logout-btn" type="button" onClick={logout}>
+          Logout
+        </button>
       </div>
     </header>
   );

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import "../styles/createPetition.css";
 import { signPetitionApi, getSinglePetitionApi } from "../api/petitions";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 
 function getTimeAgo(dateString) {
   if (!dateString) return "Just now";
@@ -22,13 +22,13 @@ export default function ViewPetitionModal({ petition, open, onOpenChange }) {
   const [localPetition, setLocalPetition] = useState(petition);
 
   const [signing, setSigning] = useState(false);
-  const [signed, setSigned] = useState(false);
+  const [signed, setSigned] = useState(Boolean(petition?.signedByMe));
   const [error, setError] = useState("");
 
   // Sync petition when modal opens or petition changes
   useEffect(() => {
     setLocalPetition(petition);
-    setSigned(false);
+    setSigned(Boolean(petition?.signedByMe));
     setError("");
   }, [petition]);
 
@@ -40,6 +40,7 @@ export default function ViewPetitionModal({ petition, open, onOpenChange }) {
       try {
         const res = await getSinglePetitionApi(petition._id);
         setLocalPetition(res.data);
+        setSigned(Boolean(res.data?.signedByMe));
       } catch (err) {
         console.error("Failed to refresh petition details:", err);
       }

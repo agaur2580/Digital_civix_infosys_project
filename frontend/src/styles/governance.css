@@ -61,7 +61,7 @@
   background: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .gov-row {
@@ -71,6 +71,7 @@
   padding: 14px 16px;
   align-items: center;
   border-top: 1px solid #e5e7eb;
+  min-width: 760px;
 }
 
 .gov-head {
@@ -225,6 +226,24 @@
 
 .gov-action-btn:active {
   background: #a5b4fc;
+}
+
+@media (max-width: 900px) {
+  .gov-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .gov-filters {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .gov-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ===== COMPACT STATUS PILL ===== */

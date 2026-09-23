@@ -10,6 +10,29 @@ import {
 
 const COLORS = ["#2563eb", "#7c3aed", "#22c55e", "#f59e0b"];
 
+const CustomTooltip = ({ active, payload }) => {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    return (
+      <div
+        style={{
+          background: "#fff",
+          border: "1px solid #e5e7eb",
+          borderRadius: 8,
+          padding: "8px 12px",
+          fontSize: 13,
+        }}
+      >
+        <strong>{data.fullName}</strong>
+        <div>
+          {data.votes} votes ({data.percentage}%)
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
+
 export default function PollVoteBar({ options = [] }) {
   // ✅ Guard: backend may send empty or undefined options
   if (!Array.isArray(options) || options.length === 0) {
@@ -40,29 +63,6 @@ export default function PollVoteBar({ options = [] }) {
       fill: COLORS[index % COLORS.length],
     };
   });
-
-  const CustomTooltip = ({ active, payload }) => {
-    if (active && payload && payload.length) {
-      const data = payload[0].payload;
-      return (
-        <div
-          style={{
-            background: "#fff",
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
-            padding: "8px 12px",
-            fontSize: 13,
-          }}
-        >
-          <strong>{data.fullName}</strong>
-          <div>
-            {data.votes} votes ({data.percentage}%)
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <>

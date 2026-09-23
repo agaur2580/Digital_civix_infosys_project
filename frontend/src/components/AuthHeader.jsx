@@ -1,6 +1,6 @@
 // src/components/AuthHeader.jsx
 import React from 'react';
-import LogoSmall from '../assets/logo-small.png'; // <-- put your logo here
+import LogoSmall from '../assets/logo-small.svg';
 
 export default function AuthHeader({
   title = 'Welcome to Civix',

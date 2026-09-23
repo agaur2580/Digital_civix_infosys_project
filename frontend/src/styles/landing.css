@@ -149,11 +149,26 @@ html, body, #root {
 }
 
 /* ================= HERO IMAGE ================= */
+.lp-hero-right {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.lp-hero-visual,
 .lp-hero-right img {
   width: 100%;
   max-width: 520px;
+  height: auto;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
+  display: block;
+}
+
+.lp-cta-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 /* ================= SECTIONS ================= */
@@ -275,14 +290,47 @@ html, body, #root {
   .lp-actions {
     justify-content: center;
   }
+  .lp-sub {
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .lp-why-cards,
+  .lp-feature-grid,
+  .lp-steps {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lp-topbar,
+  .lp-main {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
 }
 
 @media (max-width: 640px) {
   .lp-headline {
-    font-size: 42px;
+    font-size: 34px;
   }
   .lp-main {
-    padding: 30px 20px 60px;
+    padding: 30px 16px 60px;
+  }
+  .lp-topbar {
+    height: auto;
+    padding: 16px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .lp-why-cards,
+  .lp-feature-grid,
+  .lp-steps {
+    grid-template-columns: 1fr;
+  }
+  .lp-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lp-hero-right img,
+  .lp-hero-visual {
+    max-width: 100%;
   }
 }
 

@@ -12,7 +12,7 @@ export default function ProfileCard(){
   try {
     const raw = localStorage.getItem('user');
     if (raw) user = JSON.parse(raw);
-  } catch (e) {
+  } catch {
     user = null;
   }
 

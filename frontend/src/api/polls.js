@@ -8,9 +8,9 @@ export const createPoll = (data) => {
   });
 };
 
-export const getPolls = () => http.get("/polls");
+export const getPolls = (params) => http.get("/polls", { params });
 
 export const getPollById = (id) => http.get(`/polls/${id}`);
 
-export const votePoll = (id, optionIndex) =>
-  http.post(`/polls/${id}/vote`, { optionIndex });
+export const votePoll = (id, selectedOption) =>
+  http.post(`/polls/${id}/vote`, { selectedOption });

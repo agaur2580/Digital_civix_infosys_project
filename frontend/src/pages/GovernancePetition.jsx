@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
 import "../styles/governancePetition.css";
 
 /* TIME HELPER */
@@ -37,6 +37,7 @@ export default function GovernancePetition() {
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
 
   // ✅ Officials only
@@ -56,7 +57,7 @@ export default function GovernancePetition() {
   const fetchPetition = async () => {
     try {
       setLoading(true);
-      setError("");
+      setLoadError("");
 
       const res = await fetch(`/api/petitions/${id}`, {
         credentials: "include",
@@ -80,7 +81,7 @@ export default function GovernancePetition() {
       // Do not auto-change status selection; keep empty so official chooses explicitly
       setNewStatus("");
     } catch (err) {
-      setError(err?.message || "Unable to load petition details");
+      setLoadError(err?.message || "Unable to load petition details");
     } finally {
       setLoading(false);
     }
@@ -158,8 +159,8 @@ export default function GovernancePetition() {
   if (!user) return <div style={{ padding: 16 }}>Please login again</div>;
   if (!isOfficial) return null;
 
-  if (loading) return null;
-  if (error) return <p style={{ padding: 16 }}>{error}</p>;
+  if (loading) return <div style={{ padding: 16 }}>Loading petition...</div>;
+  if (loadError) return <p style={{ padding: 16 }}>{loadError}</p>;
   if (!petition) return null;
 
   return (

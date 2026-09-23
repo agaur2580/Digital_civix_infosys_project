@@ -1,9 +1,94 @@
 const express = require("express");
+const jwt = require("jsonwebtoken");
 const router = express.Router();
 const Petition = require("../models/Petition");
 const Signature = require("../models/Signature");
 const auth = require("../middleware/auth");
 const { isOfficial } = require("../middleware/roles");
+
+const AdminLog = require("../models/AdminLog"); // add at top with other requires
+
+const getUserIdFromRequest = (req) => {
+  const cookieToken =
+    req.cookies?.token || req.cookies?.jwt || req.cookies?.accessToken;
+  const authHeader = req.headers.authorization || req.header("Authorization");
+  let headerToken = null;
+  if (authHeader) {
+    headerToken = authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7)
+      : authHeader;
+  }
+
+  const token = cookieToken || headerToken;
+  if (!token) return null;
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    return decoded.id || decoded._id || null;
+  } catch {
+    return null;
+  }
+};
+
+/* ==========================
+   8. RESPOND TO PETITION (OFFICIAL)
+   POST /api/petitions/:id/respond
+   Official only + location restricted
+========================== */
+router.post("/:id/respond", auth, isOfficial, async (req, res) => {
+  try {
+    const { comment, status } = req.body;
+
+    const petition = await Petition.findById(req.params.id);
+    if (!petition) return res.status(404).json({ message: "Petition not found" });
+
+    const officialLocation = String(req.user.location || "").toLowerCase().trim();
+    const petitionLocation = String(petition.location || "").toLowerCase().trim();
+
+    if (!petitionLocation || petitionLocation !== officialLocation) {
+      return res.status(403).json({
+        message: "Access denied. You can respond only to petitions in your location.",
+      });
+    }
+
+    const cleanedComment = String(comment || "").trim();
+    if (!cleanedComment) {
+      return res.status(400).json({ message: "Response comment is required" });
+    }
+
+    if (status && !["active", "under_review", "closed"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status value" });
+    }
+
+    // Save structured response
+    petition.officialResponse = petition.officialResponse || {};
+    petition.officialResponse.comment = cleanedComment;
+    petition.officialResponse.respondedBy = req.user.id;
+    petition.officialResponse.respondedAt = new Date();
+
+    // Save flat aliases (non-breaking)
+    petition.officialResponseText = cleanedComment;
+    petition.respondedBy = req.user.id;
+    petition.respondedAt = new Date();
+
+    if (status) petition.status = status;
+
+    await petition.save();
+
+    // Log action (Milestone 4)
+    await AdminLog.create({
+      action: "PETITION_RESPONDED",
+      user: req.user.id,
+      petition: petition._id,
+      meta: { status: petition.status },
+    });
+
+    return res.json({ message: "Response saved successfully", petition });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
 
 /* ==========================
    1. CREATE PETITION
@@ -77,10 +162,15 @@ router.get("/", async (req, res) => {
 router.get("/local", auth, isOfficial, async (req, res) => {
   try {
     const officialLocation = req.user.location;
-
-    const petitions = await Petition.find({
+    const { category, status } = req.query;
+    const query = {
       location: { $regex: `^${officialLocation}$`, $options: "i" },
-    })
+    };
+
+    if (category) query.category = category;
+    if (status) query.status = status;
+
+    const petitions = await Petition.find(query)
       .populate("creator", "name role")
       .sort({ createdAt: -1 });
 
@@ -107,10 +197,19 @@ router.get("/:id", async (req, res) => {
     }
 
     const count = await Signature.countDocuments({ petition: petition._id });
+    const currentUserId = getUserIdFromRequest(req);
+    let signedByMe = false;
+
+    if (currentUserId) {
+      signedByMe = Boolean(
+        await Signature.exists({ petition: petition._id, user: currentUserId })
+      );
+    }
 
     return res.json({
       ...petition.toObject(),
       signatureCount: count,
+      signedByMe,
     });
   } catch (err) {
     return res.status(500).json({ message: err.message });

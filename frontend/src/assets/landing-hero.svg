@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 560" role="img" aria-label="Civic dashboard preview">
+  <rect width="720" height="560" rx="28" fill="#EEF2FF"/>
+  <rect x="36" y="36" width="648" height="488" rx="22" fill="#fff"/>
+  <rect x="64" y="68" width="180" height="18" rx="9" fill="#4F46E5"/>
+  <rect x="64" y="100" width="260" height="12" rx="6" fill="#E5E7EB"/>
+  <rect x="64" y="150" width="180" height="110" rx="16" fill="#EEF2FF"/>
+  <rect x="264" y="150" width="180" height="110" rx="16" fill="#ECFDF5"/>
+  <rect x="464" y="150" width="180" height="110" rx="16" fill="#F5F3FF"/>
+  <rect x="84" y="176" width="90" height="14" rx="7" fill="#C7D2FE"/>
+  <rect x="284" y="176" width="90" height="14" rx="7" fill="#A7F3D0"/>
+  <rect x="484" y="176" width="90" height="14" rx="7" fill="#DDD6FE"/>
+  <rect x="84" y="206" width="50" height="24" rx="6" fill="#4F46E5"/>
+  <rect x="284" y="206" width="50" height="24" rx="6" fill="#16A34A"/>
+  <rect x="484" y="206" width="50" height="24" rx="6" fill="#7C3AED"/>
+  <rect x="64" y="290" width="580" height="16" rx="8" fill="#E5E7EB"/>
+  <rect x="64" y="322" width="420" height="16" rx="8" fill="#E5E7EB"/>
+  <rect x="64" y="360" width="580" height="14" rx="7" fill="#F3F4F6"/>
+  <rect x="64" y="360" width="360" height="14" rx="7" fill="#4F46E5"/>
+  <rect x="64" y="400" width="170" height="80" rx="14" fill="#DBEAFE"/>
+  <rect x="254" y="430" width="170" height="50" rx="14" fill="#DCFCE7"/>
+  <rect x="444" y="390" width="200" height="90" rx="14" fill="#EDE9FE"/>
+  <text x="64" y="520" font-family="Inter, Arial, sans-serif" font-size="18" fill="#4338CA" font-weight="700">Petitions · Polls · Official responses</text>
+</svg>

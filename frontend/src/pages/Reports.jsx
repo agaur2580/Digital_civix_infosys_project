@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
-import { useAuth } from "../context/AuthProvider";
+import { useAuth } from "../hooks/useAuth";
+import http from "../api/http";
 import {
   BarChart,
   Bar,
@@ -54,9 +55,7 @@ export default function Reports() {
 
   /* FILTERS */
   const [range, setRange] = useState("This Month");
-  const [location, setLocation] = useState("");
-  const [locationResults, setLocationResults] = useState([]);
-  const [showLocations, setShowLocations] = useState(false);
+  const [location] = useState(user?.location || "");
 
   /* BACKEND RESPONSE */
   const [reportData, setReportData] = useState(null);
@@ -87,21 +86,12 @@ export default function Reports() {
         qs.set("endDate", endDate);
         if (location.trim()) qs.set("location", location.trim());
 
-        const res = await fetch(`/api/reports?${qs.toString()}`, {
-          credentials: "include",
-        });
-
-        if (!res.ok) {
-          const msg = (await res.json().catch(() => null))?.message;
-          throw new Error(msg || "Failed to fetch reports");
-        }
-
-        const data = await res.json();
-        setReportData(data);
+        const res = await http.get("/reports", { params: Object.fromEntries(qs) });
+        setReportData(res.data);
       } catch (err) {
         console.error(err);
         setReportData(null);
-        setError(err?.message || "Failed to load reports");
+        setError(err?.response?.data?.message || err?.message || "Failed to load reports");
       } finally {
         setLoading(false);
       }
@@ -109,23 +99,6 @@ export default function Reports() {
 
     fetchReports();
   }, [authLoading, isOfficial, startDate, endDate, location]);
-
-  /* LOCATION SEARCH (NOMINATIM) */
-  const searchLocation = async (query) => {
-    if (!query || query.length < 3) return;
-
-    try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5`
-      );
-      const data = await res.json();
-      setLocationResults(Array.isArray(data) ? data : []);
-      setShowLocations(true);
-    } catch (err) {
-      console.error("Location search failed", err);
-      setLocationResults([]);
-    }
-  };
 
   /* ✅ CSV EXPORT (BACKEND — mandatory) */
   const exportCSV = async () => {
@@ -135,16 +108,12 @@ export default function Reports() {
       qs.set("endDate", endDate);
       if (location.trim()) qs.set("location", location.trim());
 
-      const res = await fetch(`/api/reports/export?${qs.toString()}`, {
-        credentials: "include",
+      const res = await http.get("/reports/export", {
+        params: Object.fromEntries(qs),
+        responseType: "blob",
       });
 
-      if (!res.ok) {
-        const msg = (await res.json().catch(() => null))?.message;
-        throw new Error(msg || "Export failed");
-      }
-
-      const blob = await res.blob();
+      const blob = new Blob([res.data], { type: "text/csv" });
       const url = window.URL.createObjectURL(blob);
 
       const a = document.createElement("a");
@@ -168,7 +137,7 @@ export default function Reports() {
     return {
       totalPetitions: petitions.total ?? 0,
       resolved: petitions.closed ?? 0,
-      pending: petitions.under_review ?? 0,
+      pending: petitions.pending ?? petitions.under_review ?? 0,
       totalSignatures: totals.totalSignatures ?? 0,
       totalVotes: totals.totalVotes ?? 0,
     };
@@ -186,9 +155,8 @@ export default function Reports() {
     ];
   }, [reportData]);
 
-  // Not provided by backend yet; keep empty but UI still works
-  const categoryDistribution = [];
-  const monthlyTrends = [];
+  const categoryDistribution = reportData?.data?.categories || [];
+  const monthlyTrends = reportData?.data?.monthly || [];
 
   if (authLoading) return <div style={{ padding: 16 }}>Loading...</div>;
   if (!user) return <div style={{ padding: 16 }}>Please login again</div>;
@@ -228,36 +196,7 @@ export default function Reports() {
 
             <div className="location-input">
               📍
-              <input
-                placeholder="Search location (optional)"
-                value={location}
-                onChange={(e) => {
-                  setLocation(e.target.value);
-                  searchLocation(e.target.value);
-                }}
-                onBlur={() => setTimeout(() => setShowLocations(false), 150)}
-              />
-
-              {showLocations && (
-                <div className="location-suggestions">
-                  {locationResults.length === 0 ? (
-                    <div className="suggestion">No results</div>
-                  ) : (
-                    locationResults.slice(0, 5).map((loc) => (
-                      <div
-                        key={loc.place_id}
-                        className="suggestion"
-                        onClick={() => {
-                          setLocation(loc.display_name);
-                          setShowLocations(false);
-                        }}
-                      >
-                        {loc.display_name}
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
+              <input value={user?.location || location} readOnly aria-label="Report location" />
             </div>
           </div>
 
@@ -279,12 +218,12 @@ export default function Reports() {
           {!loading && (
             <div className="reports-charts">
               <ChartBar title="📊 Petition Status Distribution" data={statusDistribution} />
-              <ChartBar title="📁 Petitions by Category (coming soon)" data={categoryDistribution} />
+              <ChartBar title="Petitions by category" data={categoryDistribution} />
             </div>
           )}
 
           <div className="chart-card">
-            <h4>📈 Monthly Trends (coming soon)</h4>
+            <h4>Monthly trends</h4>
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={monthlyTrends}>
                 <XAxis dataKey="month" />

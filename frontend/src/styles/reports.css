@@ -200,3 +200,37 @@
 .suggestion:hover {
   background: #eef2ff;
 }
+
+@media (max-width: 1100px) {
+  .reports-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .reports-charts {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .reports-header,
+  .reports-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reports-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .export-btn,
+  .location-input,
+  .location-input input,
+  .reports-filters select {
+    width: 100%;
+  }
+
+  .chart-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+}

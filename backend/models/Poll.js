@@ -19,12 +19,14 @@ const pollSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      index: true,
     },
 
     targetLocation: {
       type: String,
       required: true,
       trim: true,
+      index: true,
     },
 
     voters: [
@@ -38,6 +40,7 @@ const pollSchema = new mongoose.Schema(
       type: String,
       enum: ["active", "closed"],
       default: "active",
+      index: true,
     },
   },
   { timestamps: true }

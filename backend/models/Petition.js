@@ -17,17 +17,17 @@ const PetitionSchema = new mongoose.Schema(
       index: true,
     },
 
-    // ✅ Milestone 4 (structured response - keep)
+    // ✅ Milestone 4: structured official response
     officialResponse: {
       comment: { type: String, trim: true, default: "" },
-      respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-      respondedAt: { type: Date },
+      respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      respondedAt: { type: Date, default: null },
     },
 
-    // ✅ Milestone 4 (checklist-compatible aliases - non-breaking)
+    // ✅ Milestone 4: flat aliases (safe + non-breaking)
     officialResponseText: { type: String, trim: true, default: "" },
-    respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-    respondedAt: { type: Date },
+    respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    respondedAt: { type: Date, default: null },
 
     creator: {
       type: mongoose.Schema.Types.ObjectId,
@@ -38,5 +38,13 @@ const PetitionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// ✅ One safe field for UI consumption (public/official)
+PetitionSchema.virtual("officialResponseReadable").get(function () {
+  return this.officialResponse?.comment || this.officialResponseText || "";
+});
+
+PetitionSchema.set("toJSON", { virtuals: true });
+PetitionSchema.set("toObject", { virtuals: true });
 
 module.exports = mongoose.model("Petition", PetitionSchema);
