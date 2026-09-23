@@ -4,7 +4,8 @@ const router = express.Router();
 const Petition = require("../models/Petition");
 const Signature = require("../models/Signature");
 const auth = require("../middleware/auth");
-const { isOfficial } = require("../middleware/roles");
+const { isOfficial, isCitizen } = require("../middleware/roles");
+const User = require("../models/User");
 
 const AdminLog = require("../models/AdminLog"); // add at top with other requires
 
@@ -29,6 +30,47 @@ const getUserIdFromRequest = (req) => {
     return null;
   }
 };
+
+const escapeRegex = (value) => String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+async function optionalAuth(req, _res, next) {
+  try {
+    const userId = getUserIdFromRequest(req);
+    if (!userId) return next();
+    const user = await User.findById(userId).select("_id name email role location");
+    if (user) {
+      req.user = {
+        id: user._id,
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        location: user.location,
+      };
+    }
+    return next();
+  } catch {
+    return next();
+  }
+}
+
+async function withSignatureCounts(petitions) {
+  const ids = petitions.map((petition) => petition._id);
+  const counts = ids.length
+    ? await Signature.aggregate([
+        { $match: { petition: { $in: ids } } },
+        { $group: { _id: "$petition", count: { $sum: 1 } } },
+      ])
+    : [];
+  const countById = new Map(counts.map((row) => [String(row._id), row.count]));
+  return petitions.map((petition) => {
+    const plain = petition.toObject ? petition.toObject() : petition;
+    return {
+      ...plain,
+      signatureCount: countById.get(String(petition._id)) || 0,
+    };
+  });
+}
 
 /* ==========================
    8. RESPOND TO PETITION (OFFICIAL)
@@ -95,14 +137,8 @@ router.post("/:id/respond", auth, isOfficial, async (req, res) => {
    POST /api/petitions
    Citizen only
 ========================== */
-router.post("/", auth, async (req, res) => {
+router.post("/", auth, isCitizen, async (req, res) => {
   try {
-    if (req.user.role !== "citizen") {
-      return res
-        .status(403)
-        .json({ message: "Only citizens can create petitions" });
-    }
-
     let { title, description, category, location, goal } = req.body;
 
     if (!title || !description || !category || !location) {
@@ -135,20 +171,31 @@ router.post("/", auth, async (req, res) => {
    GET /api/petitions
    Public endpoint
 ========================== */
-router.get("/", async (req, res) => {
+router.get("/", optionalAuth, async (req, res) => {
   try {
-    const { location, category, status } = req.query;
+    const { location, category, status, page, limit } = req.query;
     const query = {};
+    const safePage = Math.max(parseInt(page, 10) || 1, 1);
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 100);
+    const usePaging = page !== undefined || limit !== undefined;
 
-    if (location) query.location = { $regex: location, $options: "i" };
+    if (req.user?.role === "official") {
+      query.location = { $regex: `^${escapeRegex(req.user.location)}$`, $options: "i" };
+    } else if (location) {
+      query.location = { $regex: escapeRegex(location), $options: "i" };
+    }
     if (category) query.category = category;
     if (status) query.status = status;
 
-    const petitions = await Petition.find(query)
+    let finder = Petition.find(query)
       .populate("creator", "name role")
       .sort({ createdAt: -1 });
+    if (usePaging) {
+      finder = finder.skip((safePage - 1) * safeLimit).limit(safeLimit);
+    }
+    const petitions = await finder;
 
-    return res.json(petitions);
+    return res.json(await withSignatureCounts(petitions));
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
@@ -164,7 +211,7 @@ router.get("/local", auth, isOfficial, async (req, res) => {
     const officialLocation = req.user.location;
     const { category, status } = req.query;
     const query = {
-      location: { $regex: `^${officialLocation}$`, $options: "i" },
+      location: { $regex: `^${escapeRegex(officialLocation)}$`, $options: "i" },
     };
 
     if (category) query.category = category;
@@ -174,7 +221,7 @@ router.get("/local", auth, isOfficial, async (req, res) => {
       .populate("creator", "name role")
       .sort({ createdAt: -1 });
 
-    return res.json(petitions);
+    return res.json(await withSignatureCounts(petitions));
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
@@ -185,7 +232,7 @@ router.get("/local", auth, isOfficial, async (req, res) => {
    GET /api/petitions/:id
    Includes accurate signatureCount
 ========================== */
-router.get("/:id", async (req, res) => {
+router.get("/:id", optionalAuth, async (req, res) => {
   try {
     const petition = await Petition.findById(req.params.id).populate(
       "creator",
@@ -194,6 +241,16 @@ router.get("/:id", async (req, res) => {
 
     if (!petition) {
       return res.status(404).json({ message: "Petition not found" });
+    }
+
+    if (req.user?.role === "official") {
+      const officialLocation = String(req.user.location || "").toLowerCase().trim();
+      const petitionLocation = String(petition.location || "").toLowerCase().trim();
+      if (!petitionLocation || petitionLocation !== officialLocation) {
+        return res.status(403).json({
+          message: "Officials can view petitions only in their location.",
+        });
+      }
     }
 
     const count = await Signature.countDocuments({ petition: petition._id });
@@ -221,14 +278,8 @@ router.get("/:id", async (req, res) => {
    POST /api/petitions/:id/sign
    Citizen only
 ========================== */
-router.post("/:id/sign", auth, async (req, res) => {
+router.post("/:id/sign", auth, isCitizen, async (req, res) => {
   try {
-    if (req.user.role !== "citizen") {
-      return res
-        .status(403)
-        .json({ message: "Only citizens can sign petitions" });
-    }
-
     const petition = await Petition.findById(req.params.id);
     if (!petition) {
       return res.status(404).json({ message: "Petition not found" });

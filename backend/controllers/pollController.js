@@ -1,33 +1,83 @@
 const mongoose = require("mongoose");
 const Poll = require("../models/Poll");
+const Vote = require("../models/Vote");
+const AdminLog = require("../models/AdminLog");
 
-/* =========================
-   CREATE POLL (OFFICIAL)
-========================= */
+const normalize = (value) => String(value || "").trim().replace(/\s+/g, " ");
+
+const samePlace = (a, b) => normalize(a).toLowerCase() === normalize(b).toLowerCase();
+
+function optionLabel(option) {
+  if (typeof option === "string") return normalize(option);
+  return normalize(option?.text);
+}
+
+function assertObjectId(id) {
+  return mongoose.Types.ObjectId.isValid(id);
+}
+
+async function buildResults(poll) {
+  const labels = (poll.options || []).map(optionLabel).filter(Boolean);
+  const grouped = await Vote.aggregate([
+    { $match: { poll: poll._id } },
+    { $group: { _id: "$selectedOption", count: { $sum: 1 } } },
+  ]);
+
+  const counts = new Map(grouped.map((row) => [normalize(row._id), row.count]));
+  let totalVotes = grouped.reduce((sum, row) => sum + row.count, 0);
+
+  if (totalVotes === 0) {
+    (poll.options || []).forEach((option) => {
+      const embedded = Number(option?.votes || 0);
+      if (embedded > 0) {
+        counts.set(optionLabel(option), embedded);
+        totalVotes += embedded;
+      }
+    });
+  }
+
+  const options = labels.map((text, index) => {
+    const votes = counts.get(text) || 0;
+    return {
+      id: index,
+      text,
+      votes,
+      percentage: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0,
+    };
+  });
+
+  return { options, totalVotes };
+}
+
 exports.createPoll = async (req, res) => {
   try {
-    const userId = req.user.id;
-    const { title, options, targetLocation } = req.body;
+    const title = normalize(req.body.title);
+    const targetLocation = normalize(req.body.targetLocation || req.user.location);
+    const rawOptions = Array.isArray(req.body.options) ? req.body.options : [];
+    const options = [...new Set(rawOptions.map((option) => normalize(optionLabel(option))).filter(Boolean))];
 
-    // ✅ allow fallback to official location if frontend passes empty
-    const finalTargetLocation = String(targetLocation || req.user.location || "").trim();
-
-    if (!title || !Array.isArray(options) || options.length < 2 || !finalTargetLocation) {
-      return res.status(400).json({ message: "Invalid poll data" });
+    if (!title || !targetLocation) {
+      return res.status(400).json({ message: "Title and target location are required" });
     }
-
-    const cleanedOptions = options.map((o) => String(o).trim()).filter(Boolean);
-    if (cleanedOptions.length < 2) {
+    if (options.length < 2) {
       return res.status(400).json({ message: "Poll must have at least 2 options" });
+    }
+    if (options.some((option) => option.length > 100)) {
+      return res.status(400).json({ message: "Each option must be 100 characters or fewer" });
     }
 
     const poll = await Poll.create({
-      title: String(title).trim(),
-      options: cleanedOptions.map((text) => ({ text, votes: 0 })),
-      targetLocation: finalTargetLocation,
-      createdBy: userId,
-      voters: [],
+      title,
+      options,
+      targetLocation,
+      createdBy: req.user.id,
       status: "active",
+    });
+
+    await AdminLog.create({
+      action: "POLL_CREATED",
+      user: req.user.id,
+      meta: { poll: poll._id, title: poll.title, targetLocation: poll.targetLocation },
     });
 
     return res.status(201).json(poll);
@@ -36,129 +86,129 @@ exports.createPoll = async (req, res) => {
   }
 };
 
-/* =========================
-   GET POLLS (AUTH + LOCATION)
-   ✅ FIX: flexible location match
-========================= */
 exports.getPolls = async (req, res) => {
   try {
-    const userLocation = String(req.user.location || "").trim();
-    const locationFilter = String(req.query.location || "").trim();
-    const statusFilter = String(req.query.status || "").trim().toLowerCase();
-
-    const query = {};
-
-    if (statusFilter && statusFilter !== "all") {
-      query.status = statusFilter;
+    const userLocation = normalize(req.user.location);
+    if (!userLocation) {
+      return res.status(400).json({ message: "Your account has no location" });
     }
 
-    const locationSource = locationFilter || userLocation;
-    if (locationSource) {
-      query.targetLocation = { $regex: locationSource, $options: "i" };
-    }
+    const query = {
+      targetLocation: { $regex: `^${userLocation.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+    };
+    const statusFilter = normalize(req.query.status).toLowerCase();
+    if (statusFilter && statusFilter !== "all") query.status = statusFilter;
 
-    const polls = await Poll.find(query)
-      .populate("createdBy", "name role")
-      .sort({ createdAt: -1 });
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const usePaging = req.query.page !== undefined || req.query.limit !== undefined;
 
-    return res.json(polls);
+    let finder = Poll.find(query).populate("createdBy", "name role").sort({ createdAt: -1 });
+    if (usePaging) finder = finder.skip((page - 1) * limit).limit(limit);
+
+    const polls = await finder;
+    const withCounts = await Promise.all(
+      polls.map(async (poll) => {
+        const results = await buildResults(poll);
+        return {
+          _id: poll._id,
+          title: poll.title,
+          targetLocation: poll.targetLocation,
+          status: poll.status,
+          createdAt: poll.createdAt,
+          createdBy: poll.createdBy,
+          totalVotes: results.totalVotes,
+        };
+      })
+    );
+
+    return res.json(withCounts);
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
 };
 
-/* =========================
-   GET POLL BY ID (FRONTEND CONTRACT)
-========================= */
 exports.getPollById = async (req, res) => {
   try {
-    const pollId = req.params.id;
-
-    if (!mongoose.Types.ObjectId.isValid(pollId)) {
+    if (!assertObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid poll id" });
     }
 
-    const poll = await Poll.findById(pollId).populate("createdBy", "name");
+    const poll = await Poll.findById(req.params.id).populate("createdBy", "name role");
     if (!poll) return res.status(404).json({ message: "Poll not found" });
 
-    const totalVotes = (poll.options || []).reduce(
-      (sum, o) => sum + Number(o.votes || 0),
-      0
-    );
+    if (!samePlace(poll.targetLocation, req.user.location)) {
+      return res.status(403).json({ message: "This poll is outside your location" });
+    }
+
+    const results = await buildResults(poll);
+    const hasVoted = Boolean(await Vote.exists({ poll: poll._id, user: req.user.id }));
 
     return res.json({
       id: poll._id,
       question: poll.title,
       location: poll.targetLocation,
       createdBy: poll.createdBy?.name || "Unknown",
+      creatorRole: poll.createdBy?.role || "official",
       status: poll.status,
       createdAt: poll.createdAt,
-      voters: poll.voters || [],
-      totalVotes,
-      options: (poll.options || []).map((o, index) => ({
-        id: index,
-        text: o.text,
-        votes: Number(o.votes || 0),
-        percentage:
-          totalVotes > 0 ? Math.round((Number(o.votes || 0) / totalVotes) * 100) : 0,
-      })),
+      hasVoted,
+      totalVotes: results.totalVotes,
+      options: results.options,
     });
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
 };
 
-/* =========================
-   VOTE ON POLL (CITIZEN)
-========================= */
 exports.voteOnPoll = async (req, res) => {
   try {
-    const pollId = req.params.id;
-
-    if (!mongoose.Types.ObjectId.isValid(pollId)) {
+    if (!assertObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid poll id" });
     }
 
-    const userId = req.user.id;
-    const idx = Number(req.body.optionIndex);
-
-    const poll = await Poll.findById(pollId);
+    const poll = await Poll.findById(req.params.id);
     if (!poll) return res.status(404).json({ message: "Poll not found" });
-
     if (poll.status !== "active") {
       return res.status(400).json({ message: "Poll is closed" });
     }
+    if (!samePlace(poll.targetLocation, req.user.location)) {
+      return res.status(403).json({ message: "You can vote only on polls for your location" });
+    }
 
-    if (Number.isNaN(idx) || idx < 0 || idx >= poll.options.length) {
+    const labels = (poll.options || []).map(optionLabel).filter(Boolean);
+    let selectedOption = normalize(req.body.selectedOption);
+    if (!selectedOption && req.body.optionIndex !== undefined) {
+      selectedOption = labels[Number(req.body.optionIndex)] || "";
+    }
+    if (!labels.includes(selectedOption)) {
       return res.status(400).json({ message: "Invalid option selected" });
     }
 
-    // ✅ FIX: ObjectId vs string compare
-    const alreadyVoted = (poll.voters || []).some((v) => String(v) === String(userId));
-    if (alreadyVoted) {
-      return res.status(400).json({ message: "Already voted" });
+    try {
+      await Vote.create({
+        poll: poll._id,
+        user: req.user.id,
+        selectedOption,
+      });
+    } catch (err) {
+      if (err.code === 11000) {
+        return res.status(400).json({ message: "You have already voted" });
+      }
+      throw err;
     }
 
-    poll.options[idx].votes = Number(poll.options[idx].votes || 0) + 1;
-    poll.voters.push(userId);
+    await AdminLog.create({
+      action: "POLL_VOTE",
+      user: req.user.id,
+      meta: { poll: poll._id, selectedOption },
+    });
 
-    await poll.save();
-
-    const totalVotes = poll.options.reduce(
-      (sum, o) => sum + Number(o.votes || 0),
-      0
-    );
-
+    const results = await buildResults(poll);
     return res.json({
       message: "Vote recorded",
-      totalVotes,
-      options: poll.options.map((o, i) => ({
-        id: i,
-        text: o.text,
-        votes: Number(o.votes || 0),
-        percentage:
-          totalVotes > 0 ? Math.round((Number(o.votes || 0) / totalVotes) * 100) : 0,
-      })),
+      totalVotes: results.totalVotes,
+      options: results.options,
     });
   } catch (err) {
     return res.status(500).json({ message: err.message });

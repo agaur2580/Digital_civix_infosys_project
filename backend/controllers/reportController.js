@@ -1,6 +1,7 @@
 const Petition = require("../models/Petition");
 const Signature = require("../models/Signature");
 const Poll = require("../models/Poll");
+const Vote = require("../models/Vote");
 const AdminLog = require("../models/AdminLog");
 
 // ---------------- Helpers ----------------
@@ -38,6 +39,97 @@ const escapeCSV = (v) => {
 
 const normalize = (s) => String(s || "").trim();
 
+const monthExpr = { $dateToString: { format: "%Y-%m", date: "$createdAt" } };
+
+async function buildReport({ location, startDate, endDate }) {
+  const createdAtRange = buildDateRange(startDate, endDate);
+  const locRegex = { $regex: `^${escapeRegex(location)}$`, $options: "i" };
+
+  const petitionFilter = { location: locRegex };
+  if (createdAtRange) petitionFilter.createdAt = createdAtRange;
+
+  const statusRows = await Petition.aggregate([
+    { $match: petitionFilter },
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]);
+  const byStatus = Object.fromEntries(statusRows.map((row) => [row._id, row.count]));
+  const active = byStatus.active || 0;
+  const under_review = byStatus.under_review || 0;
+  const closed = byStatus.closed || 0;
+  const total = active + under_review + closed;
+
+  const categoryRows = await Petition.aggregate([
+    { $match: petitionFilter },
+    { $group: { _id: "$category", value: { $sum: 1 } } },
+    { $project: { _id: 0, name: { $ifNull: ["$_id", "Uncategorized"] }, value: 1 } },
+    { $sort: { value: -1 } },
+  ]);
+
+  const petitionMonths = await Petition.aggregate([
+    { $match: petitionFilter },
+    { $group: { _id: monthExpr, petitions: { $sum: 1 } } },
+  ]);
+
+  const petitionIds = await Petition.find({ location: locRegex }).distinct("_id");
+  const signatureFilter = { petition: { $in: petitionIds } };
+  if (createdAtRange) signatureFilter.createdAt = createdAtRange;
+
+  const signatureRows = await Signature.aggregate([
+    { $match: signatureFilter },
+    { $group: { _id: "$petition", count: { $sum: 1 } } },
+  ]);
+  const totalSignatures = signatureRows.reduce((sum, row) => sum + row.count, 0);
+
+  const signatureMonths = await Signature.aggregate([
+    { $match: signatureFilter },
+    { $group: { _id: monthExpr, signatures: { $sum: 1 } } },
+  ]);
+
+  const pollIds = await Poll.find({ targetLocation: locRegex }).distinct("_id");
+  const voteFilter = { poll: { $in: pollIds } };
+  if (createdAtRange) voteFilter.createdAt = createdAtRange;
+
+  const voteRows = await Vote.aggregate([
+    { $match: voteFilter },
+    {
+      $lookup: {
+        from: "polls",
+        localField: "poll",
+        foreignField: "_id",
+        as: "pollDoc",
+      },
+    },
+    { $unwind: "$pollDoc" },
+    { $group: { _id: "$pollDoc.targetLocation", votes: { $sum: 1 } } },
+  ]);
+  const totalVotes = voteRows.reduce((sum, row) => sum + row.votes, 0);
+  const totalPolls = pollIds.length;
+
+  const voteMonths = await Vote.aggregate([
+    { $match: voteFilter },
+    { $group: { _id: monthExpr, votes: { $sum: 1 } } },
+  ]);
+
+  const months = new Map();
+  const addMonth = (rows, key) => {
+    rows.forEach((row) => {
+      const current = months.get(row._id) || { month: row._id, petitions: 0, signatures: 0, votes: 0 };
+      current[key] = row[key];
+      months.set(row._id, current);
+    });
+  };
+  addMonth(petitionMonths, "petitions");
+  addMonth(signatureMonths, "signatures");
+  addMonth(voteMonths, "votes");
+
+  return {
+    petitions: { total, active, under_review, closed, pending: active + under_review },
+    totals: { totalSignatures, totalVotes, totalPolls },
+    categories: categoryRows,
+    monthly: [...months.values()].sort((a, b) => String(a.month).localeCompare(String(b.month))),
+  };
+}
+
 // ---------------- GET /api/reports ----------------
 exports.getReports = async (req, res) => {
   try {
@@ -65,58 +157,18 @@ exports.getReports = async (req, res) => {
 
     const startDate = req.query.startDate || req.query.from;
     const endDate = req.query.endDate || req.query.to;
+    const data = await buildReport({ location, startDate, endDate });
 
-    const createdAtRange = buildDateRange(startDate, endDate);
-    const locRegex = { $regex: `^${escapeRegex(location)}$`, $options: "i" };
-
-    // 1) Petition counts by status
-    const petitionFilter = { location: locRegex };
-    if (createdAtRange) petitionFilter.createdAt = createdAtRange;
-
-    const [total, active, under_review, closed] = await Promise.all([
-      Petition.countDocuments(petitionFilter),
-      Petition.countDocuments({ ...petitionFilter, status: "active" }),
-      Petition.countDocuments({ ...petitionFilter, status: "under_review" }),
-      Petition.countDocuments({ ...petitionFilter, status: "closed" }),
-    ]);
-
-    // 2) Poll count (Poll schema uses targetLocation)
-    const pollFilter = { targetLocation: locRegex };
-    if (createdAtRange) pollFilter.createdAt = createdAtRange;
-
-    const polls = await Poll.find(pollFilter).select("options").lean();
-    const totalPolls = polls.length;
-
-    // ✅ 3) Total votes (no Vote model) — sum Poll.options[].votes
-    const totalVotes = polls.reduce((sum, poll) => {
-      const v = (poll.options || []).reduce((s, o) => s + Number(o.votes || 0), 0);
-      return sum + v;
-    }, 0);
-
-    // 4) Signatures count for petitions in this location (and date range)
-    const petitionIds = await Petition.find({ location: locRegex }, { _id: 1 }).lean();
-    const petitionIdList = petitionIds.map((p) => p._id);
-
-    const signatureFilter = petitionIdList.length
-      ? { petition: { $in: petitionIdList } }
-      : { petition: { $in: [] } };
-
-    if (createdAtRange) signatureFilter.createdAt = createdAtRange;
-    const totalSignatures = await Signature.countDocuments(signatureFilter);
-
-    // ✅ Admin log (report generation)
     await AdminLog.create({
       action: `Report generated for location "${location}"`,
       user: req.user.id || req.user._id,
       petition: null,
+      meta: { startDate: startDate || "", endDate: endDate || "" },
     });
 
     return res.status(200).json({
       success: true,
-      data: {
-        petitions: { total, active, under_review, closed },
-        totals: { totalSignatures, totalVotes, totalPolls },
-      },
+      data,
     });
   } catch (err) {
     console.error("Reports error:", err);
@@ -148,53 +200,22 @@ exports.exportReportsCSV = async (req, res) => {
 
     const startDate = req.query.startDate || req.query.from;
     const endDate = req.query.endDate || req.query.to;
-
-    const createdAtRange = buildDateRange(startDate, endDate);
-    const locRegex = { $regex: `^${escapeRegex(location)}$`, $options: "i" };
-
-    const petitionFilter = { location: locRegex };
-    if (createdAtRange) petitionFilter.createdAt = createdAtRange;
-
-    const [total, active, under_review, closed] = await Promise.all([
-      Petition.countDocuments(petitionFilter),
-      Petition.countDocuments({ ...petitionFilter, status: "active" }),
-      Petition.countDocuments({ ...petitionFilter, status: "under_review" }),
-      Petition.countDocuments({ ...petitionFilter, status: "closed" }),
-    ]);
-
-    const pollFilter = { targetLocation: locRegex };
-    if (createdAtRange) pollFilter.createdAt = createdAtRange;
-
-    const polls = await Poll.find(pollFilter).select("options").lean();
-    const totalPolls = polls.length;
-
-    const totalVotes = polls.reduce((sum, poll) => {
-      const v = (poll.options || []).reduce((s, o) => s + Number(o.votes || 0), 0);
-      return sum + v;
-    }, 0);
-
-    const petitionIds = await Petition.find({ location: locRegex }, { _id: 1 }).lean();
-    const petitionIdList = petitionIds.map((p) => p._id);
-
-    const signatureFilter = petitionIdList.length
-      ? { petition: { $in: petitionIdList } }
-      : { petition: { $in: [] } };
-
-    if (createdAtRange) signatureFilter.createdAt = createdAtRange;
-    const totalSignatures = await Signature.countDocuments(signatureFilter);
+    const data = await buildReport({ location, startDate, endDate });
+    const { petitions, totals } = data;
 
     const csvRows = [
       ["Metric", "Value"],
       ["Location", location],
       ["Start Date", startDate || ""],
       ["End Date", endDate || ""],
-      ["Total Petitions", total],
-      ["Active Petitions", active],
-      ["Under Review Petitions", under_review],
-      ["Closed Petitions", closed],
-      ["Total Polls", totalPolls],
-      ["Total Votes", totalVotes],
-      ["Total Signatures", totalSignatures],
+      ["Total Petitions", petitions.total],
+      ["Active Petitions", petitions.active],
+      ["Pending Petitions", petitions.pending],
+      ["Under Review Petitions", petitions.under_review],
+      ["Resolved Petitions", petitions.closed],
+      ["Total Polls", totals.totalPolls],
+      ["Total Votes", totals.totalVotes],
+      ["Total Signatures", totals.totalSignatures],
     ];
 
     const csv = csvRows.map((row) => row.map(escapeCSV).join(",")).join("\n");

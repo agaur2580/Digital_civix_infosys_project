@@ -46,18 +46,15 @@ resetPasswordExpiresAt: { type: Date, default: null },
 // Prevent double hashing
 const isBcryptHash = (val) => /^\$2[aby]\$/.test(val || "");
 
-UserSchema.pre("save", async function (next) {
-  // ✅ Normalize location on every save (safe)
+UserSchema.pre("save", async function () {
   if (this.isModified("location")) {
     this.location = normalizeLocation(this.location);
   }
 
-  if (!this.isModified("passwordHash")) return next();
-  if (isBcryptHash(this.passwordHash)) return next();
+  if (!this.isModified("passwordHash") || isBcryptHash(this.passwordHash)) return;
 
   const salt = await bcrypt.genSalt(10);
   this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
-  next();
 });
 
 UserSchema.methods.comparePassword = function (plainPassword) {

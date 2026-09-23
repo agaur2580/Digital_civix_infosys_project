@@ -1,4 +1,5 @@
 const Petition = require("../models/Petition");
+const Signature = require("../models/Signature");
 const AdminLog = require("../models/AdminLog");
 
 const normalize = (s) => String(s || "").trim();
@@ -32,14 +33,42 @@ exports.getPetitionsForOfficial = async (req, res) => {
       filter.status = status;
     }
 
-    const petitions = await Petition.find(filter)
-      .populate("creator", "name email role location")
-      .sort({ createdAt: -1 });
+    const [petitions, statusRows] = await Promise.all([
+      Petition.find(filter)
+        .populate("creator", "name email role location")
+        .sort({ createdAt: -1 }),
+      Petition.aggregate([
+        { $match: { location: { $regex: `^${escapeRegex(loc)}$`, $options: "i" } } },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const ids = petitions.map((petition) => petition._id);
+    const signatureRows = ids.length
+      ? await Signature.aggregate([
+          { $match: { petition: { $in: ids } } },
+          { $group: { _id: "$petition", count: { $sum: 1 } } },
+        ])
+      : [];
+    const countById = new Map(signatureRows.map((row) => [String(row._id), row.count]));
+    const data = petitions.map((petition) => ({
+      ...petition.toObject(),
+      signatureCount: countById.get(String(petition._id)) || 0,
+    }));
+
+    const byStatus = Object.fromEntries(statusRows.map((row) => [row._id, row.count]));
+    const summary = {
+      total: (byStatus.active || 0) + (byStatus.under_review || 0) + (byStatus.closed || 0),
+      active: byStatus.active || 0,
+      under_review: byStatus.under_review || 0,
+      closed: byStatus.closed || 0,
+    };
 
     return res.status(200).json({
       success: true,
-      count: petitions.length,
-      data: petitions,
+      count: data.length,
+      summary,
+      data,
     });
   } catch (error) {
     console.error("Error fetching governance petitions:", error);

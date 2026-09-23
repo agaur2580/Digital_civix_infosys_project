@@ -8,12 +8,17 @@ const pollSchema = new mongoose.Schema(
       trim: true,
     },
 
-    options: [
-      {
-        text: { type: String, required: true, trim: true },
-        votes: { type: Number, default: 0 },
+    // Stored as option text. Older polls may still contain { text, votes }.
+    options: {
+      type: [mongoose.Schema.Types.Mixed],
+      required: true,
+      validate: {
+        validator(value) {
+          return Array.isArray(value) && value.map((item) => (typeof item === "string" ? item : item?.text)).filter(Boolean).length >= 2;
+        },
+        message: "A poll needs at least 2 options",
       },
-    ],
+    },
 
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

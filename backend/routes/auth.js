@@ -57,8 +57,6 @@ router.post("/register", async (req, res) => {
       verificationDocument = "",
     } = req.body;
 
-    console.log('Register attempt:', { name, email, role, location });
-
     if (!name || !email || !password || !role || !location) {
       return res.status(400).json({ message: "All fields are required" });
     }
@@ -75,18 +73,14 @@ router.post("/register", async (req, res) => {
     email = normalizeEmail(email);
     location = normalizeLocation(location);
 
-    console.log('Normalized:', { name, email, location });
-
     const exists = await User.findOne({ email });
     if (exists) {
-      console.log('Email already exists:', email);
       return res.status(400).json({ message: "Email already exists" });
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    console.log('Creating user...');
     const user = await User.create({
       name,
       email,
@@ -96,8 +90,6 @@ router.post("/register", async (req, res) => {
       govtIdNumber: String(govtIdNumber || "").trim(),
       verificationDocument: String(verificationDocument || "").trim(),
     });
-
-    console.log('User created:', user._id);
 
     const token = signToken(user);
 
@@ -148,11 +140,11 @@ router.post("/login", async (req, res) => {
    SESSION (Milestone-1 REQUIRED)
 ====================== */
 router.get("/me", auth, async (req, res) => {
-  const user = await User.findById(req.user.id).select("-passwordHash");
+  const user = await User.findById(req.user.id).select("-passwordHash -resetPasswordTokenHash");
   if (!user) {
     return res.status(404).json({ message: "User not found" });
   }
-  return res.json({ user });
+  return res.json({ user: sanitizeUser(user) });
 });
 
 /* ======================
@@ -278,6 +270,48 @@ router.post("/reset-password", async (req, res) => {
     await user.save();
 
     return res.json({ message: "Password reset successful. Please login." });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* ======================
+   CHANGE PASSWORD
+====================== */
+router.put("/change-password", auth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ message: "Current and new password are required" });
+    }
+    if (String(newPassword).length < MIN_PASSWORD_LENGTH) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user || !(await user.comparePassword(currentPassword))) {
+      return res.status(401).json({ message: "Current password is incorrect" });
+    }
+
+    user.passwordHash = String(newPassword);
+    await user.save();
+    return res.json({ message: "Password updated successfully" });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* ======================
+   DELETE ACCOUNT
+====================== */
+router.delete("/account", auth, async (req, res) => {
+  try {
+    const user = await User.findByIdAndDelete(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    res.clearCookie("token", cookieOptions());
+    return res.json({ message: "Account deleted" });
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
