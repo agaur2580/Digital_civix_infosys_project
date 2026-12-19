@@ -136,8 +136,8 @@ export default function Reports() {
 
     return {
       totalPetitions: petitions.total ?? 0,
-      resolved: petitions.closed ?? 0,
-      pending: petitions.pending ?? petitions.under_review ?? 0,
+      resolved: petitions.resolved ?? 0,
+      pending: petitions.pending ?? 0,
       totalSignatures: totals.totalSignatures ?? 0,
       totalVotes: totals.totalVotes ?? 0,
     };

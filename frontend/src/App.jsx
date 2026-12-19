@@ -1,25 +1,25 @@
 // src/App.jsx
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 
-import Landing from "./pages/Landing";
-import Login from "./pages/Login";
-import Signup from "./pages/Signup";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import Dashboard from "./pages/Dashboard";
-import Admin from "./pages/Admin";
-import Petitions from "./pages/Petitions";
-import CreatePetitionPage from "./pages/CreatePetitionPage";
-import PetitionDetail from "./pages/PetitionDetail";
-import Polls from "./pages/Polls";
-import CreatePollPage from "./pages/CreatePollPage";
-import PollDetails from "./pages/PollDetails";
-import Governance from "./pages/Governance";
-import GovernancePetition from "./pages/GovernancePetition";
-import Reports from "./pages/Reports";
-import Settings from "./pages/Settings";
-import Help from "./pages/Help";
+const Landing = lazy(() => import("./pages/Landing"));
+const Login = lazy(() => import("./pages/Login"));
+const Signup = lazy(() => import("./pages/Signup"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Admin = lazy(() => import("./pages/Admin"));
+const Petitions = lazy(() => import("./pages/Petitions"));
+const CreatePetitionPage = lazy(() => import("./pages/CreatePetitionPage"));
+const PetitionDetail = lazy(() => import("./pages/PetitionDetail"));
+const Polls = lazy(() => import("./pages/Polls"));
+const CreatePollPage = lazy(() => import("./pages/CreatePollPage"));
+const PollDetails = lazy(() => import("./pages/PollDetails"));
+const Governance = lazy(() => import("./pages/Governance"));
+const GovernancePetition = lazy(() => import("./pages/GovernancePetition"));
+const Reports = lazy(() => import("./pages/Reports"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Help = lazy(() => import("./pages/Help"));
 
 import { AuthProvider } from "./context/AuthProvider";
 import PrivateRoute from "./components/PrivateRoute";
@@ -32,6 +32,7 @@ export default function App() {
     <AuthProvider>
       <GlobalLoader />
       <Toast />
+      <Suspense fallback={<div className="app-loading" role="status">Loading Civix…</div>}>
       <Routes>
         {/* Public landing page */}
         <Route path="/" element={<Landing />} />
@@ -165,6 +166,7 @@ export default function App() {
         {/* 404 fallback */}
         <Route path="*" element={<Landing />} />
       </Routes>
+      </Suspense>
     </AuthProvider> 
   );
 }

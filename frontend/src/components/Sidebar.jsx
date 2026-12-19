@@ -10,7 +10,10 @@ function NavItem({ icon, label, to, active }) {
       className={`sb-item ${
         active ? "sb-item-active" : ""
       } transition-transform duration-150 active:scale-[0.98]`}
-      onClick={() => navigate(to)}
+      onClick={() => {
+        navigate(to);
+        window.dispatchEvent(new Event("civix-close-menu"));
+      }}
       role="button"
       tabIndex={0}
     >
@@ -33,13 +36,14 @@ export default function Sidebar() {
 
   useEffect(() => {
     const toggle = () => setMenuOpen((open) => !open);
+    const close = () => setMenuOpen(false);
     window.addEventListener("civix-toggle-menu", toggle);
-    return () => window.removeEventListener("civix-toggle-menu", toggle);
+    window.addEventListener("civix-close-menu", close);
+    return () => {
+      window.removeEventListener("civix-toggle-menu", toggle);
+      window.removeEventListener("civix-close-menu", close);
+    };
   }, []);
-
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [path]);
 
   return (
     <>
@@ -51,7 +55,10 @@ export default function Sidebar() {
       {/* BRAND */}
       <div
         className="sb-brand transition-transform duration-150 active:scale-[0.98]"
-        onClick={() => navigate("/")}
+        onClick={() => {
+          navigate("/");
+          window.dispatchEvent(new Event("civix-close-menu"));
+        }}
         role="button"
         tabIndex={0}
       >
@@ -130,7 +137,10 @@ export default function Sidebar() {
         className={`sb-item ${
           path.startsWith("/help") ? "sb-item-active" : ""
         } transition-transform duration-150 active:scale-[0.98]`}
-        onClick={() => navigate("/help")}
+        onClick={() => {
+          navigate("/help");
+          window.dispatchEvent(new Event("civix-close-menu"));
+        }}
         role="button"
         tabIndex={0}
         style={{
