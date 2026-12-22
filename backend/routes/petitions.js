@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const router = express.Router();
 const Petition = require("../models/Petition");
@@ -8,6 +9,21 @@ const { isOfficial, isCitizen } = require("../middleware/roles");
 const User = require("../models/User");
 
 const AdminLog = require("../models/AdminLog"); // add at top with other requires
+
+router.param("id", (req, res, next, id) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ message: "Invalid petition id" });
+  }
+  return next();
+});
+
+async function writeAdminLog(entry) {
+  try {
+    await AdminLog.create(entry);
+  } catch (error) {
+    console.error("Audit log write failed:", error?.message || error);
+  }
+}
 
 const getUserIdFromRequest = (req) => {
   const cookieToken =
@@ -118,7 +134,7 @@ router.post("/:id/respond", auth, isOfficial, async (req, res) => {
     await petition.save();
 
     // Log action (Milestone 4)
-    await AdminLog.create({
+    await writeAdminLog({
       action: "PETITION_RESPONDED",
       user: req.user.id,
       petition: petition._id,
@@ -179,13 +195,21 @@ router.get("/", optionalAuth, async (req, res) => {
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 100);
     const usePaging = page !== undefined || limit !== undefined;
 
+    const allowedStatuses = ["active", "under_review", "closed"];
+    const normalizedStatus = typeof status === "string" ? status.trim().toLowerCase() : "";
+    if (status !== undefined && !allowedStatuses.includes(normalizedStatus)) {
+      return res.status(400).json({
+        message: "Invalid status. Use active, under_review, or closed.",
+      });
+    }
+
     if (req.user?.role === "official") {
       query.location = { $regex: `^${escapeRegex(req.user.location)}$`, $options: "i" };
     } else if (location) {
       query.location = { $regex: escapeRegex(location), $options: "i" };
     }
     if (category) query.category = category;
-    if (status) query.status = status;
+    if (normalizedStatus) query.status = normalizedStatus;
 
     let finder = Petition.find(query)
       .populate("creator", "name role")
@@ -300,15 +324,13 @@ router.post("/:id/sign", auth, isCitizen, async (req, res) => {
       user: req.user.id,
     });
 
-    const updated = await Petition.findByIdAndUpdate(
-      petition._id,
-      { $inc: { signatureCount: 1 } },
-      { new: true }
-    );
+    // Signature records are the source of truth; compute from them rather than
+    // maintaining a second counter that can drift if a write is interrupted.
+    const signatureCount = await Signature.countDocuments({ petition: petition._id });
 
     return res.json({
       message: "Petition signed successfully",
-      signatureCount: updated.signatureCount,
+      signatureCount,
     });
   } catch (err) {
     if (err.code === 11000) {

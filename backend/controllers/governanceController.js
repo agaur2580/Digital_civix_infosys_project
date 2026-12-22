@@ -2,6 +2,14 @@ const Petition = require("../models/Petition");
 const Signature = require("../models/Signature");
 const AdminLog = require("../models/AdminLog");
 
+async function writeAdminLog(entry) {
+  try {
+    await AdminLog.create(entry);
+  } catch (error) {
+    console.error("Audit log write failed:", error?.message || error);
+  }
+}
+
 const normalize = (s) => String(s || "").trim();
 const escapeRegex = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -143,7 +151,7 @@ exports.respondToPetition = async (req, res) => {
 
     await petition.save();
 
-    await AdminLog.create({
+    await writeAdminLog({
       action: `Official responded to petition (status: ${petition.status})`,
       user: responderId,
       petition: petition._id,

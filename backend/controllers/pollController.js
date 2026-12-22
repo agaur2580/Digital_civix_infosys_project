@@ -3,6 +3,15 @@ const Poll = require("../models/Poll");
 const Vote = require("../models/Vote");
 const AdminLog = require("../models/AdminLog");
 
+async function writeAdminLog(entry) {
+  try {
+    await AdminLog.create(entry);
+  } catch (error) {
+    // The civic action has already been saved; a log outage must not report it as failed.
+    console.error("Audit log write failed:", error?.message || error);
+  }
+}
+
 const normalize = (value) => String(value || "").trim().replace(/\s+/g, " ");
 
 const samePlace = (a, b) => normalize(a).toLowerCase() === normalize(b).toLowerCase();
@@ -74,7 +83,7 @@ exports.createPoll = async (req, res) => {
       status: "active",
     });
 
-    await AdminLog.create({
+    await writeAdminLog({
       action: "POLL_CREATED",
       user: req.user.id,
       meta: { poll: poll._id, title: poll.title, targetLocation: poll.targetLocation },
@@ -198,7 +207,7 @@ exports.voteOnPoll = async (req, res) => {
       throw err;
     }
 
-    await AdminLog.create({
+    await writeAdminLog({
       action: "POLL_VOTE",
       user: req.user.id,
       meta: { poll: poll._id, selectedOption },

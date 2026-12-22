@@ -4,6 +4,14 @@ const Poll = require("../models/Poll");
 const Vote = require("../models/Vote");
 const AdminLog = require("../models/AdminLog");
 
+async function writeAdminLog(entry) {
+  try {
+    await AdminLog.create(entry);
+  } catch (error) {
+    console.error("Audit log write failed:", error?.message || error);
+  }
+}
+
 // ---------------- Helpers ----------------
 const parseDate = (value) => {
   if (!value) return null;
@@ -22,7 +30,7 @@ const buildDateRange = (startDate, endDate) => {
 
   if (end) {
     const endCopy = new Date(end);
-    endCopy.setHours(23, 59, 59, 999);
+    endCopy.setUTCHours(23, 59, 59, 999);
     range.$lte = endCopy;
   }
 
@@ -32,12 +40,16 @@ const buildDateRange = (startDate, endDate) => {
 const escapeRegex = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const escapeCSV = (v) => {
-  const s = String(v ?? "");
-  if (/[,"\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  let s = String(v ?? "");
+  // Prevent spreadsheet formula execution for user-controlled CSV values.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[,"\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 };
 
 const normalize = (s) => String(s || "").trim();
+const hasInvalidDateFilter = (startDate, endDate) =>
+  Boolean((startDate && !parseDate(startDate)) || (endDate && !parseDate(endDate)));
 
 const monthExpr = { $dateToString: { format: "%Y-%m", date: "$createdAt" } };
 
@@ -57,6 +69,24 @@ async function buildReport({ location, startDate, endDate }) {
   const under_review = byStatus.under_review || 0;
   const closed = byStatus.closed || 0;
   const total = active + under_review + closed;
+
+  // A period's resolved count is based on when the official responded/closed it,
+  // while pending is the current backlog at the selected location.
+  const [currentStatusRows, resolved] = await Promise.all([
+    Petition.aggregate([
+      { $match: { location: locRegex } },
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]),
+    Petition.countDocuments({
+      location: locRegex,
+      status: "closed",
+      ...(createdAtRange ? { respondedAt: createdAtRange } : {}),
+    }),
+  ]);
+  const currentByStatus = Object.fromEntries(
+    currentStatusRows.map((row) => [row._id, row.count])
+  );
+  const pending = (currentByStatus.active || 0) + (currentByStatus.under_review || 0);
 
   const categoryRows = await Petition.aggregate([
     { $match: petitionFilter },
@@ -85,7 +115,12 @@ async function buildReport({ location, startDate, endDate }) {
     { $group: { _id: monthExpr, signatures: { $sum: 1 } } },
   ]);
 
-  const pollIds = await Poll.find({ targetLocation: locRegex }).distinct("_id");
+  const pollQuery = { targetLocation: locRegex };
+  const pollIds = await Poll.find(pollQuery).distinct("_id");
+  const totalPolls = await Poll.countDocuments({
+    ...pollQuery,
+    ...(createdAtRange ? { createdAt: createdAtRange } : {}),
+  });
   const voteFilter = { poll: { $in: pollIds } };
   if (createdAtRange) voteFilter.createdAt = createdAtRange;
 
@@ -103,8 +138,6 @@ async function buildReport({ location, startDate, endDate }) {
     { $group: { _id: "$pollDoc.targetLocation", votes: { $sum: 1 } } },
   ]);
   const totalVotes = voteRows.reduce((sum, row) => sum + row.votes, 0);
-  const totalPolls = pollIds.length;
-
   const voteMonths = await Vote.aggregate([
     { $match: voteFilter },
     { $group: { _id: monthExpr, votes: { $sum: 1 } } },
@@ -123,7 +156,7 @@ async function buildReport({ location, startDate, endDate }) {
   addMonth(voteMonths, "votes");
 
   return {
-    petitions: { total, active, under_review, closed, pending: active + under_review },
+    petitions: { total, active, under_review, closed, pending, resolved },
     totals: { totalSignatures, totalVotes, totalPolls },
     categories: categoryRows,
     monthly: [...months.values()].sort((a, b) => String(a.month).localeCompare(String(b.month))),
@@ -157,9 +190,12 @@ exports.getReports = async (req, res) => {
 
     const startDate = req.query.startDate || req.query.from;
     const endDate = req.query.endDate || req.query.to;
+    if (hasInvalidDateFilter(startDate, endDate)) {
+      return res.status(400).json({ message: "Invalid report date filter" });
+    }
     const data = await buildReport({ location, startDate, endDate });
 
-    await AdminLog.create({
+    await writeAdminLog({
       action: `Report generated for location "${location}"`,
       user: req.user.id || req.user._id,
       petition: null,
@@ -200,6 +236,9 @@ exports.exportReportsCSV = async (req, res) => {
 
     const startDate = req.query.startDate || req.query.from;
     const endDate = req.query.endDate || req.query.to;
+    if (hasInvalidDateFilter(startDate, endDate)) {
+      return res.status(400).json({ message: "Invalid report date filter" });
+    }
     const data = await buildReport({ location, startDate, endDate });
     const { petitions, totals } = data;
 
@@ -221,7 +260,7 @@ exports.exportReportsCSV = async (req, res) => {
     const csv = csvRows.map((row) => row.map(escapeCSV).join(",")).join("\n");
 
     // ✅ Admin log (export)
-    await AdminLog.create({
+    await writeAdminLog({
       action: `Report exported (CSV) for location "${location}"`,
       user: req.user.id || req.user._id,
       petition: null,

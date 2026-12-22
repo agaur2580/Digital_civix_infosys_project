@@ -15,11 +15,15 @@ const normalizeLocation = (s) =>
 const normalizeEmail = (s) => String(s || "").trim().toLowerCase();
 const MIN_PASSWORD_LENGTH = 6;
 
-const cookieOptions = () => ({
-  httpOnly: true,
-  sameSite: "lax",
-  secure: process.env.NODE_ENV === "production",
-});
+const cookieOptions = () => {
+  const sameSite = String(process.env.COOKIE_SAME_SITE || "lax").toLowerCase();
+  return {
+    httpOnly: true,
+    sameSite,
+    // SameSite=None requires Secure; production deployments also default to Secure.
+    secure: sameSite === "none" || process.env.NODE_ENV === "production",
+  };
+};
 
 const signToken = (user) =>
   jwt.sign(
@@ -226,10 +230,13 @@ router.post("/forgot-password", async (req, res) => {
     const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
     const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
 
-    return res.json({
-      ...genericResponse,
-      resetUrl,
-    });
+    // Only expose the reset URL in local development. Production must deliver it
+    // through a trusted email provider instead of returning the token to callers.
+    if (process.env.NODE_ENV !== "production") {
+      return res.json({ ...genericResponse, resetUrl });
+    }
+
+    return res.json(genericResponse);
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }

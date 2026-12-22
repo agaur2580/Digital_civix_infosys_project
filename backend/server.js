@@ -8,6 +8,7 @@ const helmet = require("helmet");
 const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
 
+dotenv.config();
 
 // Import Routes
 const authRoutes = require("./routes/auth");
@@ -18,8 +19,6 @@ const pollRoutes = require("./routes/polls");
 // ✅ MILESTONE 4 ROUTES
 const governanceRoutes = require("./routes/governance");
 const reportRoutes = require("./routes/reports");
-
-dotenv.config();
 
 const app = express();
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -63,11 +62,13 @@ app.use(
 );
 app.use("/api/auth", authLimiter);
 
-// Database Connection
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB Connected"))
-  .catch((err) => console.log(err));
+app.get("/api/health", (_req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1;
+  return res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? "ok" : "starting",
+    database: databaseReady ? "connected" : "disconnected",
+  });
+});
 
 // Routes
 app.use("/api/auth", authRoutes);
@@ -80,6 +81,24 @@ app.use("/api/governance", governanceRoutes);
 app.use("/api/reports", reportRoutes);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
 
+async function startServer() {
+  const missing = ["MONGO_URI", "JWT_SECRET"].filter((key) => !process.env[key]);
+  if (missing.length) {
+    throw new Error(`Missing required environment variables: ${missing.join(", ")}`);
+  }
+
+  await mongoose.connect(process.env.MONGO_URI);
+  console.log("MongoDB Connected");
+  return app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+}
+
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error("Server startup failed:", error.message);
+    process.exit(1);
+  });
+}
+
+app.startServer = startServer;
 module.exports = app;
